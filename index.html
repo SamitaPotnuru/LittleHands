@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LittleHands — Safe Keyboard Smashing for Babies & Toddlers</title>
+<meta name="description" content="LittleHands is the fullscreen website where babies and toddlers can safely smash the keyboard and see playful animations.">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap');
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0f1320; overflow: hidden; cursor: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  .exit-hint {
+    position: fixed; top: 12px; left: 12px; z-index: 10;
+    font-family: sans-serif; font-size: 11px; color: rgba(255,255,255,0.15);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div class="exit-hint">Hold top-left corner 2s to exit</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const colors = ['#ff6b6b','#feca57','#48dbfb','#ff9ff3','#54a0ff','#5f27cd','#01a3a4','#f368e0','#ff9f43','#10ac84','#ee5a24','#6ab04c'];
+const items = [];
+
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize);
+resize();
+
+const shapeTypes = ['circle','square','rectangle','triangle','diamond','star','pentagon','hexagon','oval','cross'];
+
+// --- Audio Context for sound effects ---
+let audioCtx = null;
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+
+const noteFreqs = [
+  261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88,
+  523.25, 587.33, 659.25, 698.46, 783.99, 880.00, 987.77,
+  261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88,
+  523.25, 587.33, 659.25, 698.46, 783.99
+];
+
+function playLetterSound(letter) {
+  initAudio();
+  const idx = letter.toUpperCase().charCodeAt(0) - 65;
+  const freq = noteFreqs[idx] || 440;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+  gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+}
+
+function playNumberSound(num) {
+  initAudio();
+  const freq = 200 + parseInt(num) * 80;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+  gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(); osc.stop(audioCtx.currentTime + 0.3);
+}
+
+function playShapeSound() {
+  initAudio();
+  const freq = 150 + Math.random() * 400;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = ['square','sawtooth'][Math.floor(Math.random()*2)];
+  osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(freq * 0.5, audioCtx.currentTime + 0.25);
+  gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(); osc.stop(audioCtx.currentTime + 0.25);
+}
+
+function playClickSound() {
+  initAudio();
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(600 + Math.random()*400, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(200, audioCtx.currentTime + 0.15);
+  gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(); osc.stop(audioCtx.currentTime + 0.15);
+}
+
+function spawnItem(x, y, key) {
+  const color = colors[Math.floor(Math.random() * colors.length)];
+  const size = Math.random() * 70 + 50;
+  const isLetter = /^[a-zA-Z]$/.test(key);
+  const isNumber = /^[0-9]$/.test(key);
+  if (isLetter) {
+    playLetterSound(key);
+    items.push({ x, y, size, color, kind:'letter', upper:key.toUpperCase(), lower:key.toLowerCase(),
+      alpha:1, scale:0, vx:(Math.random()-0.5)*3, vy:(Math.random()-0.5)*3 });
+  } else if (isNumber) {
+    playNumberSound(key);
+    items.push({ x, y, size, color, kind:'number', char:key,
+      alpha:1, scale:0, vx:(Math.random()-0.5)*3, vy:(Math.random()-0.5)*3 });
+  } else {
+    playShapeSound();
+    const shape = shapeTypes[Math.floor(Math.random() * shapeTypes.length)];
+    items.push({ x, y, size:size*0.6, color, kind:'shape', shape,
+      alpha:1, scale:0, vx:(Math.random()-0.5)*3, vy:(Math.random()-0.5)*3 });
+  }
+}
+
+function drawShape(s) {
+  const r = s.size / 2;
+  ctx.fillStyle = s.color;
+  switch(s.shape) {
+    case 'circle': ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.fill(); break;
+    case 'square': ctx.fillRect(-r,-r,s.size,s.size); break;
+    case 'rectangle': ctx.fillRect(-r,-r*0.6,s.size,s.size*0.6); break;
+    case 'triangle': ctx.beginPath(); ctx.moveTo(0,-r); ctx.lineTo(r,r); ctx.lineTo(-r,r); ctx.closePath(); ctx.fill(); break;
+    case 'diamond': ctx.beginPath(); ctx.moveTo(0,-r); ctx.lineTo(r,0); ctx.lineTo(0,r); ctx.lineTo(-r,0); ctx.closePath(); ctx.fill(); break;
+    case 'star':
+      ctx.beginPath();
+      for(let i=0;i<5;i++){const a=Math.PI/2+i*Math.PI*2/5;const b=a+Math.PI/5;ctx.lineTo(Math.cos(a)*r,-Math.sin(a)*r);ctx.lineTo(Math.cos(b)*r*0.4,-Math.sin(b)*r*0.4);}
+      ctx.closePath(); ctx.fill(); break;
+    case 'pentagon': ctx.beginPath();for(let i=0;i<5;i++){const a=-Math.PI/2+i*Math.PI*2/5;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}ctx.closePath(); ctx.fill(); break;
+    case 'hexagon': ctx.beginPath();for(let i=0;i<6;i++){const a=i*Math.PI/3;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r);}ctx.closePath(); ctx.fill(); break;
+    case 'oval': ctx.beginPath(); ctx.ellipse(0,0,r,r*0.6,0,0,Math.PI*2); ctx.fill(); break;
+    case 'cross': const t=r*0.3;ctx.fillRect(-t,-r,t*2,r*2);ctx.fillRect(-r,-t,r*2,t*2); break;
+  }
+}
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  for(let i=items.length-1;i>=0;i--){
+    const s=items[i];
+    s.scale=Math.min(s.scale+0.08,1);
+    s.alpha-=0.003;
+    s.x+=s.vx; s.y+=s.vy;
+    if(s.alpha<=0){items.splice(i,1);continue;}
+    ctx.save();
+    ctx.globalAlpha=s.alpha;
+    ctx.translate(s.x,s.y);
+    ctx.scale(s.scale,s.scale);
+    if(s.kind==='letter'){
+      ctx.font=`bold ${s.size}px Fredoka`;ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillStyle=s.color;
+      ctx.fillText(s.upper,-s.size*0.4,0);
+      ctx.font=`bold ${s.size*0.65}px Fredoka`;
+      ctx.fillText(s.lower,s.size*0.4,s.size*0.1);
+    } else if(s.kind==='number'){
+      ctx.font=`bold ${s.size}px Fredoka`;ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillStyle=s.color;ctx.fillText(s.char,0,0);
+    } else {
+      drawShape(s);
+    }
+    ctx.restore();
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+
+// Input handlers
+document.addEventListener('keydown',(e)=>{
+  e.preventDefault();
+  spawnItem(Math.random()*canvas.width, Math.random()*canvas.height, e.key);
+});
+document.addEventListener('click',(e)=>{
+  playClickSound();
+  spawnItem(e.clientX, e.clientY, shapeTypes[Math.floor(Math.random()*shapeTypes.length)]);
+});
+document.addEventListener('touchstart',(e)=>{
+  for(const t of e.touches) {
+    playClickSound();
+    spawnItem(t.clientX, t.clientY, shapeTypes[Math.floor(Math.random()*shapeTypes.length)]);
+  }
+},{passive:true});
+
+// Exit: hold top-left corner 2s
+let holdTimer=null;
+document.addEventListener('mousedown',(e)=>{
+  if(e.clientX<60&&e.clientY<60) holdTimer=setTimeout(()=>{ window.close(); history.back(); },2000);
+});
+document.addEventListener('touchstart',(e)=>{
+  const t=e.touches[0];
+  if(t.clientX<60&&t.clientY<60) holdTimer=setTimeout(()=>{ window.close(); history.back(); },2000);
+},{passive:true});
+document.addEventListener('mouseup',()=>clearTimeout(holdTimer));
+document.addEventListener('touchend',()=>clearTimeout(holdTimer));
+</script>
+</body>
+</html>
